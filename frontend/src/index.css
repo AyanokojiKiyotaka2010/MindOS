@@ -12,7 +12,7 @@
   --color-slate-100: 241 245 249;
   --color-slate-200: 226 232 240;
   --color-slate-300: 203 213 225;
-  --color-slate-400: 148 163 184;
+  --color-slate-400: 100 116 139;
   --color-slate-500: 100 116 139;
   --color-slate-600: 71 85 105;
   --color-slate-700: 51 65 85;
@@ -64,23 +64,76 @@ body {
     radial-gradient(ellipse at 74% -18%, rgba(118, 103, 207, 0.12), transparent 38%),
     rgb(var(--color-canvas));
 }
-button, a { -webkit-tap-highlight-color: transparent; }
+button, a, input, select, textarea, [role="button"] {
+  -webkit-tap-highlight-color: rgba(101, 88, 211, 0.16);
+  touch-action: manipulation;
+}
 a { text-decoration: none; }
 button { cursor: pointer; }
 input:not([type="file"]), select, textarea {
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+select {
+  background-color: rgb(var(--color-surface));
+  color: rgb(var(--color-ink));
 }
 input:not([type="file"]):focus, select:focus, textarea:focus {
   border-color: #9b8bea;
   outline: none;
   box-shadow: 0 0 0 4px rgba(124, 101, 232, 0.11);
 }
-input::placeholder, textarea::placeholder { color: #a0a8b7; }
+input::placeholder, textarea::placeholder {
+  color: rgb(var(--color-slate-500));
+  opacity: 1;
+}
 ::selection { color: #2e235f; background: #ddd6fe; }
 
 :focus-visible {
   outline: 3px solid rgba(124, 101, 232, 0.45);
   outline-offset: 3px;
+}
+svg g[role="button"]:focus-visible {
+  filter: drop-shadow(0 0 4px white);
+}
+label:focus-within {
+  outline: 2px solid rgba(124, 101, 232, 0.28);
+  outline-offset: 3px;
+  border-radius: 0.75rem;
+}
+:where(h1, h2, h3, #main-content) {
+  scroll-margin-top: 6rem;
+}
+:where(a, button, input, select, textarea, [tabindex]) {
+  scroll-margin-block: 6rem;
+}
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  transform: translateY(-160%);
+  border-radius: 0.75rem;
+  background: #24233c;
+  padding: 0.75rem 1rem;
+  color: white;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select[class],
+  textarea[class] {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  button {
+    min-height: 44px;
+  }
 }
 
 .dashboard-hero {
@@ -107,7 +160,7 @@ input::placeholder, textarea::placeholder { color: #a0a8b7; }
     @apply text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400;
   }
   .nav-link {
-    @apply flex items-center gap-3 rounded-xl px-3 py-3 text-[12px] font-medium text-slate-400 transition-all duration-200 hover:bg-white/[0.07] hover:text-white;
+    @apply flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-[12px] font-medium text-slate-400 transition-[color,background-color,box-shadow] duration-200 hover:bg-white/[0.07] hover:text-white;
   }
   .nav-link-active {
     @apply bg-violet-400/15 font-semibold text-violet-100 shadow-[inset_2px_0_0_#a78bfa] hover:bg-violet-400/20 hover:text-white;
@@ -146,6 +199,18 @@ input::placeholder, textarea::placeholder { color: #a0a8b7; }
 :root[data-theme="dark"] .border-rose-100,
 :root[data-theme="dark"] .border-amber-100 {
   border-color: rgb(112 101 155 / 0.45);
+}
+
+.app-sidebar .nav-link:not(.nav-link-active),
+.app-sidebar .text-slate-400,
+.auth-visual .text-slate-400,
+.dashboard-hero .text-slate-400,
+.knowledge-map .text-slate-400,
+.graph-visual .text-slate-400 {
+  color: #94a3b8;
+}
+.graph-visual input::placeholder {
+  color: #94a3b8;
 }
 
 @media (prefers-reduced-motion: reduce) {

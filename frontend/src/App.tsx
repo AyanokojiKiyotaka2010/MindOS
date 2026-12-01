@@ -18,7 +18,7 @@ export default function App() {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-slate-500">Loading MINDOS…</div>;
+    return <main role="status" aria-live="polite" aria-busy="true" className="flex min-h-screen items-center justify-center bg-canvas text-sm text-slate-500">Loading MINDOS…</main>;
   }
 
   return (
@@ -28,10 +28,10 @@ export default function App() {
       {user && (
         <Route element={<AppLayout />}>
         <Route index element={<DashboardPage />} />
-        <Route path="settings" element={<Suspense fallback={<p className="text-sm text-slate-500">Loading settings…</p>}><SettingsPage /></Suspense>} />
+        <Route path="settings" element={<Suspense fallback={<div role="status" aria-live="polite" aria-busy="true" className="mx-auto max-w-5xl space-y-7"><span className="sr-only">Loading settings…</span><div aria-hidden="true" className="h-20 animate-pulse rounded-2xl bg-slate-100" /><div aria-hidden="true" className="h-56 animate-pulse rounded-3xl bg-slate-100" /><div aria-hidden="true" className="h-72 animate-pulse rounded-3xl bg-slate-100" /></div>}><SettingsPage /></Suspense>} />
         <Route path="vault" element={<VaultPage />} />
-        <Route path="import" element={<Suspense fallback={<p className="text-sm text-slate-500">Preparing your import tools…</p>}><ImportPage /></Suspense>} />
-        <Route path="graph" element={<Suspense fallback={<p className="text-sm text-slate-500">Arranging your knowledge graph…</p>}><GraphPage /></Suspense>} />
+        <Route path="import" element={<Suspense fallback={<div role="status" aria-live="polite" aria-busy="true" className="mx-auto max-w-6xl space-y-6"><span className="sr-only">Preparing your import tools…</span><div aria-hidden="true" className="h-24 animate-pulse rounded-2xl bg-slate-100" /><div className="grid gap-5 lg:grid-cols-[1fr_0.85fr]"><div aria-hidden="true" className="h-[480px] animate-pulse rounded-3xl bg-slate-100" /><div aria-hidden="true" className="h-72 animate-pulse rounded-3xl bg-slate-100" /></div></div>}><ImportPage /></Suspense>} />
+        <Route path="graph" element={<Suspense fallback={<div role="status" aria-live="polite" aria-busy="true" className="mx-auto max-w-[1500px] space-y-6"><span className="sr-only">Arranging your knowledge graph…</span><div aria-hidden="true" className="h-24 animate-pulse rounded-2xl bg-slate-100" /><div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]"><div aria-hidden="true" className="h-[580px] animate-pulse rounded-3xl bg-[#111321]" /><div aria-hidden="true" className="h-96 animate-pulse rounded-3xl bg-slate-100" /></div></div>}><GraphPage /></Suspense>} />
         <Route path="learning" element={<LearningPage />} />
         <Route path="mindtrace" element={<MindtracePage />} />
         <Route path="community" element={<CommunityPage />} />

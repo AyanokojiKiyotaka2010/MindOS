@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Activity, Check, CircleAlert, Download, KeyRound, Link2, LoaderCircle,
   LockKeyhole, RefreshCw, ShieldCheck, Trash2, Upload
@@ -18,6 +18,9 @@ import {
   type IntegrationsSummary,
   type Settings
 } from "../services/api";
+import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning";
+import { submitOnModifierEnter } from "../utils/formHandlers";
+import VirtualizedList from "../components/VirtualizedList";
 
 const aiProviders: Array<{ id: AIProvider; label: string; detail: string }> = [
   { id: "gemini", label: "Google Gemini", detail: "Use a personal key or the server-configured Gemini key." },
@@ -44,23 +47,29 @@ function ChessSidePanel({ title, stats }: { title: string; stats: ChessAnalytics
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-ink">{title}</h3>
-          <p className="mt-1 text-[11px] text-slate-500">{stats.games} games · {stats.wins} wins · {stats.draws} draws · {stats.losses} losses</p>
+          <p className="mt-1 text-[11px] tabular-nums text-slate-500">{stats.games} games · {stats.wins} wins · {stats.draws} draws · {stats.losses} losses</p>
         </div>
-        <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold text-violet-700">{stats.score_percent}% score</span>
+        <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold tabular-nums text-violet-700">{stats.score_percent}% score</span>
       </div>
       {stats.openings.length ? (
-        <div className="mt-4 space-y-3">
-          {stats.openings.map((opening) => (
-            <div key={`${opening.eco || "unknown"}-${opening.name}`}>
+        <div className="mt-4">
+          <VirtualizedList
+            items={stats.openings}
+            label={`${title} opening performance`}
+            itemHeight={52}
+            keyForItem={(opening, index) => `${opening.eco || "unknown"}-${opening.name}-${index}`}
+            renderItem={(opening) => (
+            <div className="flex h-full flex-col justify-center">
               <div className="flex items-center justify-between gap-3 text-[11px]">
                 <span className="min-w-0 truncate font-medium text-slate-700">{opening.eco ? `${opening.eco} · ` : ""}{opening.name}</span>
-                <span className="shrink-0 text-slate-500">{opening.games} games · {opening.score_percent}%</span>
+                <span className="shrink-0 tabular-nums text-slate-500">{opening.games} games · {opening.score_percent}%</span>
               </div>
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
                 <div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400" style={{ width: `${opening.score_percent}%` }} />
               </div>
             </div>
-          ))}
+            )}
+          />
         </div>
       ) : <p className="mt-4 text-xs text-slate-400">No games found for this side.</p>}
     </section>
@@ -69,9 +78,11 @@ function ChessSidePanel({ title, stats }: { title: string; stats: ChessAnalytics
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [savedSettings, setSavedSettings] = useState<Settings | null>(null);
   const [integrations, setIntegrations] = useState<IntegrationsSummary | null>(null);
   const [apiKeys, setApiKeys] = useState(emptyKeys);
   const [chessUsernames, setChessUsernames] = useState(emptyChessUsernames);
+  const [savedChessUsernames, setSavedChessUsernames] = useState(emptyChessUsernames);
   const [chessTokens, setChessTokens] = useState(emptyChessTokens);
   const [chessUsername, setChessUsername] = useState("");
   const [pgnText, setPgnText] = useState("");
@@ -80,16 +91,30 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const hasUnsavedChanges = useMemo(() => Boolean(
+    (settings && savedSettings && JSON.stringify(settings) !== JSON.stringify(savedSettings))
+    || Object.values(apiKeys).some(Boolean)
+    || Object.values(chessTokens).some(Boolean)
+    || chessUsernames.chesscom !== savedChessUsernames.chesscom
+    || chessUsernames.lichess !== savedChessUsernames.lichess
+    || pgnText
+    || pgnUrl
+  ), [settings, savedSettings, apiKeys, chessTokens, chessUsernames, savedChessUsernames, pgnText, pgnUrl]);
+  useUnsavedChangesWarning(hasUnsavedChanges);
 
   const loadSettings = async () => {
+    setError("");
     try {
       const [nextSettings, nextIntegrations] = await Promise.all([getSettings(), getIntegrations()]);
       setSettings(nextSettings);
+      setSavedSettings(nextSettings);
       setIntegrations(nextIntegrations);
-      setChessUsernames({
+      const usernames = {
         chesscom: nextIntegrations.chess_accounts.find((account) => account.provider === "chesscom")?.username || "",
         lichess: nextIntegrations.chess_accounts.find((account) => account.provider === "lichess")?.username || ""
-      });
+      };
+      setChessUsernames(usernames);
+      setSavedChessUsernames(usernames);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load settings");
     }
@@ -106,7 +131,9 @@ export default function SettingsPage() {
     setError("");
     setMessage("");
     try {
-      setSettings(await updateSettings(settings));
+      const updatedSettings = await updateSettings(settings);
+      setSettings(updatedSettings);
+      setSavedSettings(updatedSettings);
       setMessage("Privacy and preference settings saved.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to save settings");
@@ -256,7 +283,20 @@ export default function SettingsPage() {
   };
 
   if (!settings || !integrations) {
-    return <p className="text-sm text-slate-500">{error || "Loading settings…"}</p>;
+    if (error) {
+      return (
+        <section className="rounded-2xl border border-rose-200 bg-rose-50 p-5">
+          <p role="alert" aria-live="assertive" className="text-sm text-rose-800">{error}</p>
+          <button type="button" onClick={() => void loadSettings()} className="mt-3 min-h-11 rounded-lg px-3 text-sm font-bold text-rose-800 underline underline-offset-2">Try loading settings again</button>
+        </section>
+      );
+    }
+    return (
+      <div role="status" aria-live="polite" aria-busy="true" className="space-y-5">
+        <p className="text-sm text-slate-500">Loading settings…</p>
+        {[0, 1, 2].map((item) => <div key={item} className="h-40 animate-pulse rounded-2xl border border-slate-200 bg-slate-100" />)}
+      </div>
+    );
   }
 
   return (
@@ -280,33 +320,33 @@ export default function SettingsPage() {
         </div>
         <div className="mt-6 grid gap-5 md:grid-cols-2">
           <label className="text-xs font-semibold text-slate-600">Profile visibility
-            <select className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-ink" value={settings.profile_visibility} onChange={(event) => setSettings({ ...settings, profile_visibility: event.target.value as Settings["profile_visibility"] })}>
+            <select name="profile_visibility" className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-ink" value={settings.profile_visibility} onChange={(event) => setSettings({ ...settings, profile_visibility: event.target.value as Settings["profile_visibility"] })}>
               <option value="private">Private</option>
               <option value="connections">Connections</option>
               <option value="public">Public</option>
             </select>
           </label>
           <label className="text-xs font-semibold text-slate-600">Timezone
-            <input maxLength={64} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-ink" value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })} />
+            <input name="timezone" autoComplete="off" maxLength={64} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-ink" value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })} />
           </label>
           <label className="text-xs font-semibold text-slate-600">Language / locale
-            <input maxLength={20} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-ink" value={settings.locale} onChange={(event) => setSettings({ ...settings, locale: event.target.value })} />
+            <input name="locale" autoComplete="language" maxLength={20} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-ink" value={settings.locale} onChange={(event) => setSettings({ ...settings, locale: event.target.value })} />
           </label>
           <div className="space-y-4 md:col-span-2">
             <label className="flex items-start gap-3 text-xs font-medium text-slate-600">
-              <input type="checkbox" className="mt-0.5 accent-violet-600" checked={settings.allow_discovery} onChange={(event) => setSettings({ ...settings, allow_discovery: event.target.checked })} />
+              <input name="allow_discovery" type="checkbox" className="mt-0.5 accent-violet-600" checked={settings.allow_discovery} onChange={(event) => setSettings({ ...settings, allow_discovery: event.target.checked })} />
               <span><span className="font-semibold text-ink">Allow profile discovery</span><span className="mt-1 block text-[11px] leading-5 text-slate-500">Lets other MINDOS users find your profile. It does not publish private knowledge or posts.</span></span>
             </label>
             <label className="flex items-start gap-3 text-xs font-medium text-slate-600">
-              <input type="checkbox" className="mt-0.5 accent-violet-600" checked={settings.ai_features_enabled} onChange={(event) => setSettings({ ...settings, ai_features_enabled: event.target.checked })} />
+              <input name="ai_features_enabled" type="checkbox" className="mt-0.5 accent-violet-600" checked={settings.ai_features_enabled} onChange={(event) => setSettings({ ...settings, ai_features_enabled: event.target.checked })} />
               <span><span className="font-semibold text-ink">Enable optional AI features</span><span className="mt-1 block text-[11px] leading-5 text-slate-500">When enabled, selected file text is sent only to the provider you choose when you start AI-assisted import. Local extraction stays on MINDOS.</span></span>
             </label>
           </div>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
           <p className="text-[10px] text-slate-400">Use the moon/sun button in the header to change the saved theme.</p>
-          <button type="submit" disabled={busy === "settings"} className="inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-3 text-xs font-bold text-white disabled:opacity-50">
-            {busy === "settings" ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Save preferences
+          <button type="submit" disabled={busy === "settings"} aria-busy={busy === "settings"} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 py-3 text-xs font-bold text-white disabled:opacity-50">
+            {busy === "settings" ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />} Save preferences
           </button>
         </div>
       </form>
@@ -335,25 +375,26 @@ export default function SettingsPage() {
                   <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold ${status?.configured ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{status?.configured ? "Ready" : "Not connected"}</span>
                 </div>
                 {provider.id === "gemini" && status?.server_key_available && <p className="mt-3 text-[10px] font-medium text-emerald-700">A site-managed Gemini key is available.</p>}
-                <label className="mt-4 block text-[10px] font-semibold text-slate-600">
-                  {status?.user_key_saved ? "Replace personal API key" : "Personal API key"}
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    maxLength={8192}
-                    disabled={!integrations.ai_key_storage_available}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                    placeholder={status?.user_key_saved ? "Saved securely · enter to replace" : "Paste key"}
-                    value={apiKeys[provider.id]}
-                    onChange={(event) => setApiKeys((current) => ({ ...current, [provider.id]: event.target.value }))}
-                  />
-                </label>
-                <div className="mt-3 flex items-center gap-2">
-                  <button type="button" disabled={!integrations.ai_key_storage_available || busy === provider.id} onClick={() => void saveApiKey(provider.id)} className="rounded-lg bg-[#24233c] px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">
-                    {busy === provider.id ? "Saving…" : "Save key"}
+                <form onSubmit={(event) => { event.preventDefault(); void saveApiKey(provider.id); }}>
+                  <label className="mt-4 block text-[10px] font-semibold text-slate-600">
+                    {status?.user_key_saved ? "Replace personal API key" : "Personal API key"}
+                    <input
+                      name={`${provider.id}_api_key`}
+                      type="password"
+                      autoComplete="new-password"
+                      maxLength={8192}
+                      disabled={!integrations.ai_key_storage_available}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                      placeholder={status?.user_key_saved ? "Saved securely · enter to replace" : "Paste key"}
+                      value={apiKeys[provider.id]}
+                      onChange={(event) => setApiKeys((current) => ({ ...current, [provider.id]: event.target.value }))}
+                    />
+                  </label>
+                  <button type="submit" disabled={!integrations.ai_key_storage_available || busy === provider.id} aria-busy={busy === provider.id} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#24233c] px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">
+                    {busy === provider.id && <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />} Save key
                   </button>
-                  {status?.user_key_saved && <button type="button" disabled={busy === `remove-${provider.id}`} onClick={() => void disconnect(provider.id, provider.label)} className="rounded-lg px-2 py-2 text-[10px] font-semibold text-rose-600 hover:bg-rose-50"><Trash2 size={13} className="inline" /> Remove key</button>}
-                </div>
+                </form>
+                {status?.user_key_saved && <button type="button" disabled={busy === `remove-${provider.id}`} onClick={() => void disconnect(provider.id, provider.label)} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-[10px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">{busy === `remove-${provider.id}` && <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />}<Trash2 size={13} aria-hidden="true" /> Remove key</button>}
               </article>
             );
           })}
@@ -378,25 +419,27 @@ export default function SettingsPage() {
                   <div><h3 className="text-sm font-semibold text-ink">{provider.label}</h3><p className="mt-1 text-[10px] leading-4 text-slate-500">{provider.detail}</p></div>
                   {account?.connected && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[9px] font-bold text-emerald-700">Connected</span>}
                 </div>
-                <label className="mt-4 block text-[10px] font-semibold text-slate-600">Username
-                  <input autoComplete="off" maxLength={64} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" value={chessUsernames[provider.id]} onChange={(event) => setChessUsernames((current) => ({ ...current, [provider.id]: event.target.value }))} />
-                </label>
-                {provider.id === "lichess" && (
-                  <label className="mt-3 block text-[10px] font-semibold text-slate-600">Optional Lichess access token
-                    <input type="password" autoComplete="new-password" maxLength={8192} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" placeholder={account?.access_token_saved ? "Saved securely · enter to replace" : "Token with game-reading permission"} value={chessTokens.lichess} onChange={(event) => setChessTokens((current) => ({ ...current, lichess: event.target.value }))} />
+                <form onSubmit={(event) => { event.preventDefault(); void saveChessAccount(provider.id); }}>
+                  <label className="mt-4 block text-[10px] font-semibold text-slate-600">Username
+                    <input name={`${provider.id}_username`} autoComplete="off" spellCheck={false} required maxLength={64} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" value={chessUsernames[provider.id]} onChange={(event) => setChessUsernames((current) => ({ ...current, [provider.id]: event.target.value }))} />
                   </label>
-                )}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" disabled={busy === provider.id} onClick={() => void saveChessAccount(provider.id)} className="rounded-lg bg-[#24233c] px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">{account?.connected ? "Update account" : "Connect account"}</button>
-                  {account?.connected && (
-                    <>
-                      <button type="button" disabled={busy === `chess-${provider.id}`} onClick={() => void refreshChessAnalytics(provider.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-600 disabled:opacity-50">
-                        {busy === `chess-${provider.id}` ? <LoaderCircle size={12} className="animate-spin" /> : <RefreshCw size={12} />} Analyze games
-                      </button>
-                      <button type="button" disabled={busy === `remove-${provider.id}`} onClick={() => void disconnect(provider.id, provider.label)} className="rounded-lg px-2 py-2 text-[10px] font-semibold text-rose-600 hover:bg-rose-50"><Trash2 size={13} className="inline" /> Disconnect</button>
-                    </>
+                  {provider.id === "lichess" && (
+                    <label className="mt-3 block text-[10px] font-semibold text-slate-600">Optional Lichess access token
+                      <input name="lichess_access_token" type="password" autoComplete="new-password" maxLength={8192} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" placeholder={account?.access_token_saved ? "Saved securely · enter to replace" : "Token with game-reading permission"} value={chessTokens.lichess} onChange={(event) => setChessTokens((current) => ({ ...current, lichess: event.target.value }))} />
+                    </label>
                   )}
-                </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="submit" disabled={busy === provider.id} aria-busy={busy === provider.id} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#24233c] px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">{busy === provider.id && <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />}{account?.connected ? "Update account" : "Connect account"}</button>
+                    {account?.connected && (
+                      <>
+                        <button type="button" disabled={busy === `chess-${provider.id}`} aria-busy={busy === `chess-${provider.id}`} onClick={() => void refreshChessAnalytics(provider.id)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">
+                          {busy === `chess-${provider.id}` ? <LoaderCircle size={12} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={12} aria-hidden="true" />} Analyze games
+                        </button>
+                        <button type="button" disabled={busy === `remove-${provider.id}`} onClick={() => void disconnect(provider.id, provider.label)} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-[10px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">{busy === `remove-${provider.id}` && <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />}<Trash2 size={13} aria-hidden="true" /> Disconnect</button>
+                      </>
+                    )}
+                  </div>
+                </form>
               </article>
             );
           })}
@@ -407,22 +450,22 @@ export default function SettingsPage() {
           <p className="mt-1 text-[10px] leading-4 text-slate-500">Supported URLs: Chess.com member profiles and public monthly PGN archives, plus Lichess profiles and public game links. For a Chess.com game page, paste its PGN instead.</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <label className="text-[10px] font-semibold text-slate-600">Your username in the games
-              <input required maxLength={64} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" value={chessUsername} onChange={(event) => setChessUsername(event.target.value)} />
+                <input name="chess_username" autoComplete="username" spellCheck={false} required maxLength={64} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" value={chessUsername} onChange={(event) => setChessUsername(event.target.value)} />
             </label>
             <label className="text-[10px] font-semibold text-slate-600">Public Chess.com / Lichess URL
-              <input type="url" className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" placeholder="https://lichess.org/…" value={pgnUrl} onChange={(event) => { setPgnUrl(event.target.value); setPgnText(""); }} />
+              <input name="pgn_url" type="url" inputMode="url" className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-ink" placeholder="https://lichess.org/…" value={pgnUrl} onChange={(event) => { setPgnUrl(event.target.value); setPgnText(""); }} />
             </label>
           </div>
           <label className="mt-3 block text-[10px] font-semibold text-slate-600">Or paste PGN
-            <textarea maxLength={2_000_000} rows={5} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-[10px] text-ink" placeholder={'[Event "Example"]\n[White "YourUsername"]\n[Black "Opponent"]\n[Result "1-0"]'} value={pgnText} onChange={(event) => { setPgnText(event.target.value); setPgnUrl(""); }} />
+            <textarea name="pgn" maxLength={2_000_000} rows={5} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-[10px] text-ink" placeholder={'[Event "Example"]\n[White "YourUsername"]\n[Black "Opponent"]\n[Result "1-0"]'} value={pgnText} onKeyDown={submitOnModifierEnter} onChange={(event) => { setPgnText(event.target.value); setPgnUrl(""); }} />
           </label>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <label className="inline-flex cursor-pointer items-center gap-2 text-[10px] font-semibold text-slate-500">
               <Upload size={13} /> Choose PGN file
               <input type="file" accept=".pgn,text/plain" className="sr-only" onChange={(event) => void importPgnFile(event.target.files?.[0])} />
             </label>
-            <button type="submit" disabled={busy === "pgn"} className="inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[10px] font-bold text-white disabled:opacity-50">
-              {busy === "pgn" ? <LoaderCircle size={13} className="animate-spin" /> : <Activity size={13} />} Analyze up to 200 games
+            <button type="submit" disabled={busy === "pgn"} aria-busy={busy === "pgn"} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-[10px] font-bold text-white disabled:opacity-50">
+              {busy === "pgn" ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <Activity size={13} aria-hidden="true" />} Analyze up to 200 games
             </button>
           </div>
         </form>
@@ -446,8 +489,8 @@ export default function SettingsPage() {
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><LockKeyhole size={19} /></span>
           <div><h2 className="text-base font-semibold text-ink">Your data</h2><p className="mt-1 max-w-xl text-xs leading-5 text-slate-500">Download a JSON copy of your profile, settings, knowledge, learning goals, reflections, decisions, and social activity. API keys and access tokens are never included.</p></div>
         </div>
-        <button type="button" disabled={busy === "export"} onClick={() => void exportData()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-700 transition hover:border-violet-200 hover:text-brand disabled:opacity-50">
-          {busy === "export" ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />} Export my data
+        <button type="button" disabled={busy === "export"} aria-busy={busy === "export"} onClick={() => void exportData()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-700 transition hover:border-violet-200 hover:text-brand disabled:opacity-50">
+          {busy === "export" ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />} Export my data
         </button>
       </section>
       <p className="flex items-center gap-2 text-[10px] text-slate-400"><Link2 size={12} /> Theme and integrations are managed per account; external providers receive data only when you initiate an action.</p>

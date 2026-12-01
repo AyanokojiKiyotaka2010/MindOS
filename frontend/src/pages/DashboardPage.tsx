@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit,
-  CircleHelp, Compass, GitBranch, Layers3, Network,
+  CircleHelp, Compass, GitBranch, Layers3, Network, Pause, Play,
   Plus, Sparkles, Target
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -29,15 +29,36 @@ function KnowledgeConstellation({
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showConnections, setShowConnections] = useState(true);
-  const points = useMemo(() => items.slice(0, 8).map((item, index, list) => {
-    const angle = (Math.PI * 2 * index) / Math.max(list.length, 1) - Math.PI / 2;
-    return { item, x: 300 + Math.cos(angle) * 186, y: 170 + Math.sin(angle) * 104 };
-  }), [items]);
+  const [svgWidth, setSvgWidth] = useState(() => Math.min(600, Math.max(1, window.innerWidth - 64)));
+  const svgRef = useRef<SVGSVGElement>(null);
+  const points = useMemo(() => {
+    const visibleItems = items.slice(0, 8);
+    if (svgWidth < 480) {
+      return visibleItems.map((item, index) => ({
+        item,
+        x: 75 + (index % 4) * 150,
+        y: visibleItems.length > 4 ? (index < 4 ? 85 : 255) : 170
+      }));
+    }
+    return visibleItems.map((item, index) => {
+      const angle = (Math.PI * 2 * index) / Math.max(visibleItems.length, 1) - Math.PI / 2;
+      return { item, x: 300 + Math.cos(angle) * 186, y: 170 + Math.sin(angle) * 104 };
+    });
+  }, [items, svgWidth]);
   const pointById = useMemo(() => new Map(points.map((point) => [point.item.id, point])), [points]);
   const selected = points.find((point) => point.item.id === selectedId) ?? points[0];
+  const touchTargetRadius = Math.max(12, (22 * 600) / svgWidth);
   const visibleRelations = showConnections ? relations.filter((relation) =>
     pointById.has(relation.source_item_id) && pointById.has(relation.target_item_id)
   ) : [];
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const observer = new ResizeObserver(([entry]) => setSvgWidth(entry.contentRect.width));
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [points.length, loading]);
 
   const handleKeyDown = (event: KeyboardEvent<SVGGElement>, id: string) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -60,7 +81,7 @@ function KnowledgeConstellation({
           type="button"
           onClick={() => setShowConnections((visible) => !visible)}
           aria-pressed={showConnections}
-          className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-[11px] font-semibold transition ${showConnections ? "border-violet-200 bg-violet-50 text-violet-700" : "border-slate-200 bg-white text-slate-500"}`}
+          className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3 py-2 text-[11px] font-semibold transition ${showConnections ? "border-violet-200 bg-violet-50 text-violet-700" : "border-slate-200 bg-white text-slate-500"}`}
         >
           <GitBranch size={14} /> {showConnections ? "Connections on" : "Connections off"}
         </button>
@@ -77,15 +98,15 @@ function KnowledgeConstellation({
           <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-brand shadow-soft"><BrainCircuit size={22} /></div>
           <h3 className="relative mt-4 text-sm font-semibold text-ink">Your first idea starts the map</h3>
           <p className="relative mt-1 max-w-xs text-xs leading-5 text-slate-500">Capture a note or concept and watch your knowledge universe take shape.</p>
-          <Link to="/vault" className="relative mt-4 inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition hover:bg-violet-700">
+          <Link to="/vault" className="relative mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition hover:bg-violet-700">
             <Plus size={14} /> Capture an idea
           </Link>
         </div>
       ) : (
         <>
-          <div className="relative mx-4 mt-4 overflow-hidden rounded-2xl bg-[#151627]">
+          <div className="knowledge-map relative mx-4 mt-4 overflow-hidden rounded-2xl bg-[#151627]">
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_45%,rgba(101,88,211,0.22),transparent_65%)]" />
-            <svg viewBox="0 0 600 340" role="img" aria-label="Interactive map of your knowledge items" className="relative block h-[280px] w-full sm:h-[320px]">
+            <svg ref={svgRef} viewBox="0 0 600 340" role="img" aria-label="Interactive map of your knowledge items" className="relative block h-[280px] w-full sm:h-[320px]">
               <defs>
                 <pattern id="constellation-grid" width="28" height="28" patternUnits="userSpaceOnUse">
                   <circle cx="1" cy="1" r="1" fill="#ffffff" fillOpacity=".08" />
@@ -114,12 +135,14 @@ function KnowledgeConstellation({
                     role="button"
                     tabIndex={0}
                     aria-label={`Select ${item.title}, ${item.understanding_status.replace("_", " ")}`}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedId(item.id)}
                     onKeyDown={(event) => handleKeyDown(event, item.id)}
                     className="cursor-pointer outline-none"
                   >
+                    <circle cx={x} cy={y} r={touchTargetRadius} fill="transparent" pointerEvents="all" />
                     {isSelected && <circle cx={x} cy={y} r="25" fill={color} fillOpacity=".2" filter="url(#node-glow)" />}
-                    <circle cx={x} cy={y} r={isSelected ? 15 : 11} fill={color} fillOpacity={isSelected ? ".95" : ".72"} stroke="#fff" strokeOpacity=".8" strokeWidth="2" />
+                    <circle cx={x} cy={y} r={isSelected ? 15 : 12} fill={color} fillOpacity={isSelected ? ".95" : ".72"} stroke="#fff" strokeOpacity=".8" strokeWidth="2" />
                     <circle cx={x} cy={y} r="3" fill="#151627" />
                     <text x={x} y={y + 31} textAnchor="middle" fill="#f8fafc" fontSize="10" fontWeight={isSelected ? "700" : "500"} opacity={isSelected ? ".98" : ".7"}>
                       {item.title.length > 19 ? `${item.title.slice(0, 18)}…` : item.title}
@@ -141,7 +164,7 @@ function KnowledgeConstellation({
               <p className="mt-1 truncate text-sm font-semibold text-ink">{selected?.item.title}</p>
               <p className="mt-0.5 text-[11px] capitalize text-slate-500">{selected?.item.item_type} · {selected?.item.understanding_status.replace("_", " ")}</p>
             </div>
-            <Link to="/graph" className="inline-flex shrink-0 items-center gap-2 text-xs font-bold text-brand transition hover:gap-3">
+            <Link to="/graph" className="inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-bold text-brand transition hover:gap-3">
               Open full graph <ArrowUpRight size={14} />
             </Link>
           </div>
@@ -153,6 +176,7 @@ function KnowledgeConstellation({
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const [motionPaused, setMotionPaused] = useState(false);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [items, setItems] = useState<KnowledgeItem[]>([]);
   const [relations, setRelations] = useState<KnowledgeRelation[]>([]);
@@ -197,14 +221,20 @@ export default function DashboardPage() {
       <section className="dashboard-hero relative overflow-hidden rounded-[28px] px-6 py-7 text-white md:px-9 md:py-9">
         <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1fr_auto]">
           <div className="max-w-2xl">
-            <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-wide text-violet-200"><Sparkles size={14} /> {dateLabel}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-wide text-violet-200"><Sparkles size={14} /> {dateLabel}</p>
+              <button type="button" aria-pressed={motionPaused} aria-label={motionPaused ? "Resume decorative animation" : "Pause decorative animation"} onClick={() => setMotionPaused((paused) => !paused)} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-[10px] font-semibold text-slate-200 hover:bg-white/10 focus-visible:outline-white">
+                {motionPaused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
+                {motionPaused ? "Resume motion" : "Pause motion"}
+              </button>
+            </div>
             <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Good to see you, {firstName}<span className="text-lime-300">.</span></h1>
             <p className="mt-3 max-w-lg text-sm leading-6 text-slate-300">A little clarity goes a long way. Pick up where your curiosity takes you today.</p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link to="/vault" className="inline-flex items-center gap-2 rounded-xl bg-lime-300 px-4 py-3 text-xs font-extrabold text-[#17182a] transition hover:-translate-y-0.5 hover:bg-lime-200">
+              <Link to="/vault" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-lime-300 px-4 py-3 text-xs font-extrabold text-[#17182a] transition hover:-translate-y-0.5 hover:bg-lime-200">
                 <Plus size={15} /> Capture an idea
               </Link>
-              <Link to="/mindtrace" className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-xs font-semibold text-white transition hover:bg-white/10">
+              <Link to="/mindtrace" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-xs font-semibold text-white transition hover:bg-white/10">
                 Take a mindful pause <ArrowRight size={14} />
               </Link>
             </div>
@@ -213,7 +243,7 @@ export default function DashboardPage() {
             <div className="absolute inset-0 rounded-full border border-white/10" />
             <div className="absolute inset-4 rounded-full border border-dashed border-violet-300/30" />
             <div className="absolute inset-[34px] rounded-full border border-white/10" />
-            <div className="absolute inset-0 animate-[spin_32s_linear_infinite]">
+            <div className="absolute inset-0 animate-[spin_32s_linear_infinite]" style={{ animationPlayState: motionPaused ? "paused" : "running" }}>
               <span className="absolute left-[18px] top-[35px] h-2.5 w-2.5 rounded-full bg-lime-300 shadow-[0_0_16px_#bef264]" />
               <span className="absolute right-[20px] top-[88px] h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_16px_#67e8f9]" />
               <span className="absolute bottom-[18px] left-[64px] h-1.5 w-1.5 rounded-full bg-violet-300" />
@@ -249,11 +279,11 @@ export default function DashboardPage() {
               </div>
               <div className="mt-5 flex items-end justify-between gap-2">
                 <div>
-                  <p className="text-3xl font-semibold tracking-tight text-ink">{loading ? "—" : value}</p>
+                  <p className="text-3xl font-semibold tracking-tight tabular-nums text-ink">{loading ? "—" : value}</p>
                   <p className="mt-1 text-xs font-semibold text-slate-600">{label}</p>
                   <p className="mt-1 text-[10px] text-slate-400">{note}</p>
                 </div>
-                {label === "Knowledge captured" && <span className="mb-1 text-[10px] font-bold text-violet-600">{understoodPercent}%<span className="block font-medium text-slate-400">understood</span></span>}
+                {label === "Knowledge captured" && <span className="mb-1 text-[10px] font-bold tabular-nums text-violet-600">{understoodPercent}%<span className="block font-medium text-slate-400">understood</span></span>}
               </div>
               <span className={`absolute -bottom-8 -right-5 h-20 w-20 rounded-full opacity-[0.06] stat-orb-${color}`} />
             </Link>
@@ -273,16 +303,16 @@ export default function DashboardPage() {
             <div className="mt-5 flex items-center gap-5">
               <div className="relative flex h-[88px] w-[88px] shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(#84cc16 ${understoodPercent}%, #f1f0f8 ${understoodPercent}% 100%)` }}>
                 <div className="flex h-[68px] w-[68px] flex-col items-center justify-center rounded-full bg-white">
-                  <span className="text-lg font-bold leading-none text-ink">{loading ? "—" : `${understoodPercent}%`}</span>
+                  <span className="text-lg font-bold leading-none tabular-nums text-ink">{loading ? "—" : `${understoodPercent}%`}</span>
                   <span className="mt-1 text-[8px] font-bold uppercase tracking-wider text-slate-400">understood</span>
                 </div>
               </div>
               <div>
-                <p className="text-xs font-semibold text-ink">{summary?.understood_knowledge ?? 0} of {summary?.knowledge_items ?? 0} ideas</p>
+                <p className="text-xs font-semibold tabular-nums text-ink">{summary?.understood_knowledge ?? 0} of {summary?.knowledge_items ?? 0} ideas</p>
                 <p className="mt-1 text-[11px] leading-5 text-slate-500">Marked as understood. Revisit one idea to strengthen the connections.</p>
               </div>
             </div>
-            <Link to="/vault" className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-brand">
+            <Link to="/vault" className="mt-5 flex min-h-11 items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-brand">
               Review your knowledge <ArrowRight size={14} />
             </Link>
           </section>
@@ -300,7 +330,7 @@ export default function DashboardPage() {
                 { label: "Explore", icon: Compass, href: "/learning" },
                 { label: "Reflect", icon: CircleHelp, href: "/mindtrace" }
               ].map(({ label, icon: Icon, href }) => (
-                <Link key={label} to={href} className="group flex flex-col items-center gap-2 rounded-xl bg-slate-50 px-2 py-3 text-center transition hover:bg-violet-50">
+                <Link key={label} to={href} className="group flex min-h-11 flex-col items-center gap-2 rounded-xl bg-slate-50 px-2 py-3 text-center transition hover:bg-violet-50">
                   <Icon size={17} className="text-slate-500 transition group-hover:text-brand" />
                   <span className="text-[10px] font-semibold text-slate-600">{label}</span>
                 </Link>
@@ -315,7 +345,7 @@ export default function DashboardPage() {
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-brand"><ArrowDownRight size={17} /></div>
           <div><p className="text-xs font-semibold text-ink">Your next insight is one connection away.</p><p className="mt-0.5 text-[10px] text-slate-500">Build your own web of understanding, one idea at a time.</p></div>
         </div>
-        <Link to="/graph" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[11px] font-bold text-brand transition hover:bg-white">Explore connections <ArrowRight size={13} /></Link>
+        <Link to="/graph" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-[11px] font-bold text-brand transition hover:bg-white">Explore connections <ArrowRight size={13} /></Link>
       </div>
     </div>
   );
