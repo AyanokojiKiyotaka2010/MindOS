@@ -1,101 +1,48 @@
-# MINDOS — Phase 2: MySQL Database Architecture
+# MINDOS
 
-This phase defines the first relational database schema for MINDOS. It is intentionally a **database-design and SQL-migration phase**. It does not yet implement authentication, API repositories, or frontend data fetching; those belong to later phases.
+MINDOS is a personal knowledge workspace for capturing ideas, connecting them, and reflecting on what you learn.
 
-## Requirements
+## Features
 
-- MySQL 8.0.16+ (CHECK constraints are enforced from this version)
-- InnoDB storage engine
-- `utf8mb4` character set
+- Searchable knowledge vault with document import and review
+- Interactive knowledge graph with keyboard-accessible browsing
+- Learning goals, reflections, and decision tracking
+- Dashboard, community sharing, privacy controls, and account settings
+- Optional AI-provider and chess integrations
 
-## Package contents
+## Stack
 
-```text
-backend/
-  database/
-    schema.sql
-    migrations/
-      001_initial_schema.up.sql
-      001_initial_schema.down.sql
-docs/
-  DATABASE_DESIGN.md
-  ENTITY_RELATIONSHIPS.md
-```
+- Frontend: React, TypeScript, Vite
+- Backend: FastAPI, SQLAlchemy, Alembic
+- Database: PostgreSQL in production
+- Hosting: Vercel (frontend) and Render (API)
 
-## Apply the schema
+## Run locally
 
-1. Install and start MySQL.
-2. Open a terminal in the project directory.
-3. Create a database and a dedicated application user. Replace the example password before running:
-
-```sql
-CREATE DATABASE mindos
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_0900_ai_ci;
-
-CREATE USER 'mindos_app'@'localhost' IDENTIFIED BY 'REPLACE_WITH_A_STRONG_PASSWORD';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES
-  ON mindos.* TO 'mindos_app'@'localhost';
-FLUSH PRIVILEGES;
-```
-
-4. Apply the initial migration. From PowerShell, if the MySQL client is available on PATH:
+Start the backend from `backend/`:
 
 ```powershell
-mysql -u root -p mindos < backend/database/migrations/001_initial_schema.up.sql
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Or open the `.up.sql` file in MySQL Workbench and execute it against the `mindos` database.
+Configure backend settings in `backend/.env`. The frontend's Vite proxy expects the API at `127.0.0.1:8000`.
 
-The `schema.sql` file is a convenient copy of the complete initial schema. Use **either** `schema.sql` **or** the `.up.sql` migration, not both.
-
-## Verify
-
-Run these statements in MySQL Workbench or the MySQL client:
-
-```sql
-USE mindos;
-SHOW TABLES;
-SHOW CREATE TABLE users;
-```
-
-The initial migration creates 12 tables. Confirm with:
-
-```sql
-SELECT COUNT(*) AS table_count
-FROM information_schema.tables
-WHERE table_schema = 'mindos'
-  AND table_type = 'BASE TABLE';
-```
-
-Expected result: `12`.
-
-## Roll back (destructive)
-
-Only if you intentionally want to remove all Phase 2 tables and their data:
+In another terminal, start the frontend:
 
 ```powershell
-mysql -u root -p mindos < backend/database/migrations/001_initial_schema.down.sql
+cd frontend
+npm install
+npm run dev -- --host 127.0.0.1
 ```
 
-**Warning:** the down migration drops all Phase 2 tables and permanently deletes their data.
+Build the frontend with `npm run build` from `frontend/`.
 
-## Configuration for later phases
+## Deployment
 
-Phase 3 will connect the backend to this database. Keep credentials out of source control. A future `.env` entry will look like:
+See [README_FREE_DEPLOYMENT.md](./README_FREE_DEPLOYMENT.md) for the Vercel and Render setup.
 
-```env
-DATABASE_URL=mysql+pymysql://mindos_app:YOUR_PASSWORD@127.0.0.1:3306/mindos?charset=utf8mb4
-```
-
-The application driver/SQLAlchemy integration will be installed and wired in the backend during the relevant implementation phase. Do not paste real credentials into GitHub.
-
-## Design decisions
-
-- UUIDs are stored as `CHAR(36)` for readability and straightforward debugging.
-- User-owned records reference `users.id` and cascade on user deletion.
-- Knowledge items distinguish captured content from reviewed/understood content.
-- Knowledge relationships are stored as relational edges; graph visualization can be added later.
-- Large uploaded file bytes are not stored in MySQL. `knowledge_sources` stores metadata and a private storage key.
-- No IQ, intelligence, or psychological diagnosis scores are modeled.
-- Sharing/social tables are deferred to the Social Network phase.
+Never commit `.env` files, credentials, or database backups.
